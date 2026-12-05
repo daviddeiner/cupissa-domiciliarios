@@ -42,7 +42,7 @@
    if(!data?.ok)throw new Error(typeof data?.error==='string'?data.error:(data?.error?.message||JSON.stringify(data?.error||{})||'No se confirmó la operación de domicilios.'));
    return data;
  }
- function photo(o){const p=Array.isArray(o.productos)?o.productos[0]:null;
+ function photo(o){const p=Array.isArray(o.productos)?o.productos.find(p=>p?.imagen_url||p?.imagenes?.[0]):null;
    return p?.imagen_url||p?.imagenes?.[0]||o.imagenes?.[0]||'';
  }
  async function fetchAllFiltered(table,field,value,order='created_at') {
@@ -72,7 +72,17 @@
        request('list_shipments')
      ]);
      if(c.error)throw c.error;if(d.error)throw d.error;if(orders.error)throw orders.error;if(rentals.error)throw rentals.error;if(collection.error)throw collection.error;if(active.error)throw active.error;
-     shipments=(carrier.shipments||[]).sort((x,y)=>Number(!!x.entregado_en)-Number(!!y.entregado_en));couriers=c.data||[];assignments=d.data||[];pending=orders.data||[];pickups=collection.data||[];activeOrders=active.data||[];deliveredRentals=(rentals.data||[]).filter(o=>String(o.tipo_pedido||o.tipo_servicio||'').toUpperCase()==='ALQUILER'||(Array.isArray(o.productos)&&o.productos.some(p=>String(p.modalidad||'').toUpperCase()==='ALQUILER'))).filter(o=>!pickups.some(p=>String(p.pedido_id)===String(o.id)&&p.recogido_en));render();
+     // Consultar los pedidos de cada envío, incluidos los ya entregados.
+     // No depender del límite de los repartos normales ni modificar la Edge Function.
+     const carrierRows=carrier.shipments||[];
+     const carrierIds=[...new Set(carrierRows.map(s=>s.pedido_id).filter(Boolean))];
+     const carrierOrders=new Map();
+     for(let i=0;i<carrierIds.length;i+=100){
+       const {data,error}=await db.from('pedidos_web').select('*').in('id',carrierIds.slice(i,i+100));
+       if(error)throw error;
+       for(const o of data||[])carrierOrders.set(String(o.id),o);
+     }
+     shipments=carrierRows.map(s=>({...s,order:carrierOrders.get(String(s.pedido_id))||null})).sort((x,y)=>Number(!!x.entregado_en)-Number(!!y.entregado_en));couriers=c.data||[];assignments=d.data||[];pending=orders.data||[];pickups=collection.data||[];activeOrders=active.data||[];deliveredRentals=(rentals.data||[]).filter(o=>String(o.tipo_pedido||o.tipo_servicio||'').toUpperCase()==='ALQUILER'||(Array.isArray(o.productos)&&o.productos.some(p=>String(p.modalidad||'').toUpperCase()==='ALQUILER'))).filter(o=>!pickups.some(p=>String(p.pedido_id)===String(o.id)&&p.recogido_en));render();
      status(`${pending.length} pedido(s) por asignar · ${couriers.filter(c=>c.activo).length} domiciliario(s) activo(s).`);
    }catch(error){status('No se pudieron consultar los domicilios. Ejecuta el SQL e instala la Edge Function cupissa-domicilios. '+(error.message||error),true);}
    finally{loading=false;}
@@ -97,7 +107,13 @@
      }).join('')||'<p class="text-xs text-slate-500">Sin repartos en camino.</p>';
    }
    const carrierRoot=$('domicilios-transportadora');
-   if(carrierRoot){carrierRoot.innerHTML=shipments.map(o=>`<article class="delivery-admin-card"><strong>Pedido ${esc(o.numero||o.pedido_id)}</strong><p>Interrapidísimo · ${o.entregado_en?'ENTREGADO':'EN CAMINO'}</p><button type="button" class="delivery-admin-primary" data-guide="${esc(o.pedido_id)}">Ver foto de guía</button> ${o.entregado_en?'':`<button type="button" class="delivery-admin-primary" data-carrier-done="${esc(o.pedido_id)}">Marcar entregado</button>`}</article>`).join('')||'<p>No hay envíos por transportadora.</p>';
+   if(carrierRoot){carrierRoot.innerHTML=shipments.map(s=>{
+     const o=s.order,src=o?photo(o):'';
+     const destino=o?[o.direccion,o.barrio,o.ciudad].filter(Boolean).join(', ')||o.ubicacion||'Sin destino registrado':'No disponible';
+     const telefono=o?.telefono||o?.contacto||'';
+     const remaining=o?Math.max(0,Number(o.restante??(Number(o.total||0)+Number(o.envio??o.domicilio_envio??o.domicilio??0)-Number(o.anticipo||0)))):null;
+     return `<article class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Foto del producto">`:'<i class="fa-solid fa-box"></i>'}</div><div class="min-w-0 flex-1"><strong>Pedido ${esc(o?.numero_pedido||o?.codigo||s.pedido_id)}</strong><p class="text-xs">Interrapidísimo · ${s.entregado_en?'ENTREGADO':'EN CAMINO'}</p></div></div><div class="mt-3 space-y-2 text-sm break-words"><div><small class="block text-xs">CLIENTE</small><strong>${esc(o?.cliente_nombre||'No disponible')}</strong></div><div><small class="block text-xs">TELÉFONO</small>${telefono?`<a href="tel:${esc(String(telefono).replace(/[^+0-9]/g,''))}">${esc(telefono)}</a>`:'No disponible'}</div><div><small class="block text-xs">DESTINO</small><strong>${esc(destino)}</strong></div><div><small class="block text-xs">RESTANTE A PAGAR</small><strong class="text-pink-700">${remaining!==null&&Number.isFinite(remaining)?money(remaining):'No disponible'}</strong></div></div><div class="flex flex-wrap gap-2 mt-3"><button type="button" class="delivery-admin-primary" data-guide="${esc(s.pedido_id)}">Ver foto de guía</button> ${s.entregado_en?'':`<button type="button" class="delivery-admin-primary" data-carrier-done="${esc(s.pedido_id)}">Marcar entregado</button>`}</div></article>`;
+   }).join('')||'<p>No hay envíos por transportadora.</p>';
      carrierRoot.querySelectorAll('[data-guide]').forEach(b=>b.onclick=async()=>{try{const data=await request('view_guide',{pedido_id:b.dataset.guide});const overlay=document.createElement('div');overlay.className='delivery-proof-overlay';overlay.innerHTML=`<div class="delivery-proof-card"><button type="button">Cerrar ×</button><h3>Guía de Interrapidísimo</h3><img src="${esc(data.foto_url)}" alt="Guía"></div>`;overlay.querySelector('button').onclick=()=>overlay.remove();document.body.appendChild(overlay);}catch(e){alert(e.message);}});
      carrierRoot.querySelectorAll('[data-carrier-done]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Confirmar que la transportadora entregó este pedido?'))return;b.disabled=true;try{const data=await request('complete_shipment',{pedido_id:b.dataset.carrierDone});await fetchData();alert(data.correo?.ok?'Entrega registrada y correo confirmado.':'Entrega registrada. Correo no confirmado: '+(data.correo?.warning||''));}catch(e){alert(e.message);}finally{b.disabled=false;}});
    }
