@@ -6,7 +6,7 @@
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&quot;'}[c]));
  const money=v=>'$ '+new Intl.NumberFormat('es-CO').format(Number(v||0));
  const previousSwitch=window.switchTab;
- let couriers=[],assignments=[],pending=[],pickups=[],deliveredRentals=[],activeOrders=[],currentTab='clientes',loading=false;
+ let couriers=[],assignments=[],pending=[],pickups=[],deliveredRentals=[],activeOrders=[],shipments=[],currentTab='clientes',loading=false;
  function status(message,error=false){const el=$('domicilios-status');if(el){el.textContent=message;el.classList.toggle('text-rose-700',error);}}
  async function request(action,body={}){
    if(!db) throw new Error('No existe una conexión activa con Supabase.');
@@ -62,16 +62,17 @@
  async function fetchData(){
    if(loading||!db)return;loading=true;status('Consultando pedidos de despacho…');
    try{
-     const [c,d,orders,rentals,collection,active]=await Promise.all([
+     const [c,d,orders,rentals,collection,active,carrier]=await Promise.all([
        db.from('cupissa_domiciliarios').select('id,nombres,apellidos,telefono,activo').order('creado_en',{ascending:false}).limit(500),
        db.from('cupissa_domicilios').select('pedido_id,domiciliario_id,entregado_en,foto_path,firma_path').order('asignado_en',{ascending:false}).limit(1000),
        db.from('pedidos_web').select('*').eq('estado','EN DEPARTAMENTO DE DESPACHO').order('fecha_entrega',{ascending:true}).limit(1000),
        fetchAllFiltered('pedidos_web','estado','ENTREGADO'),
        fetchAllFiltered('cupissa_recogidas_alquiler',null,null,'creado_en'),
-       db.from('pedidos_web').select('*').eq('estado','EN CAMINO').limit(1000)
+       db.from('pedidos_web').select('*').eq('estado','EN CAMINO').limit(1000),
+       request('list_shipments')
      ]);
      if(c.error)throw c.error;if(d.error)throw d.error;if(orders.error)throw orders.error;if(rentals.error)throw rentals.error;if(collection.error)throw collection.error;if(active.error)throw active.error;
-     couriers=c.data||[];assignments=d.data||[];pending=orders.data||[];pickups=collection.data||[];activeOrders=active.data||[];deliveredRentals=(rentals.data||[]).filter(o=>String(o.tipo_pedido||o.tipo_servicio||'').toUpperCase()==='ALQUILER'||(Array.isArray(o.productos)&&o.productos.some(p=>String(p.modalidad||'').toUpperCase()==='ALQUILER'))).filter(o=>!pickups.some(p=>String(p.pedido_id)===String(o.id)&&p.recogido_en));render();
+     shipments=(carrier.shipments||[]).sort((x,y)=>Number(!!x.entregado_en)-Number(!!y.entregado_en));couriers=c.data||[];assignments=d.data||[];pending=orders.data||[];pickups=collection.data||[];activeOrders=active.data||[];deliveredRentals=(rentals.data||[]).filter(o=>String(o.tipo_pedido||o.tipo_servicio||'').toUpperCase()==='ALQUILER'||(Array.isArray(o.productos)&&o.productos.some(p=>String(p.modalidad||'').toUpperCase()==='ALQUILER'))).filter(o=>!pickups.some(p=>String(p.pedido_id)===String(o.id)&&p.recogido_en));render();
      status(`${pending.length} pedido(s) por asignar · ${couriers.filter(c=>c.activo).length} domiciliario(s) activo(s).`);
    }catch(error){status('No se pudieron consultar los domicilios. Ejecuta el SQL e instala la Edge Function cupissa-domicilios. '+(error.message||error),true);}
    finally{loading=false;}
@@ -82,7 +83,7 @@
       const choices=couriers.filter(c=>c.activo).map(c=>`<option value="${esc(c.id)}">${esc(c.nombres+' '+c.apellidos)} · ${esc(c.telefono)}</option>`).join('');
       const value=Number(o.total||0)+Number(o.envio??o.domicilio_envio??0)-Number(o.anticipo||0);
       const src=photo(o);
-      return `<article class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Foto del producto">`:'<i class="fa-solid fa-box"></i>'}</div><div class="min-w-0 flex-1"><p class="text-xs font-black">${esc(o.numero_pedido||o.id)}</p><p class="text-[11px] text-slate-500">Entrega: ${esc(o.fecha_entrega||'Sin fecha')}</p><p class="text-[11px] text-slate-600 mt-1">${esc(o.cliente_nombre||'Cliente CUPISSA')} · ${esc(o.contacto||o.telefono)}</p><strong class="block text-pink-700 text-sm mt-1">Por cobrar: ${money(Math.max(0,value))}</strong></div></div><div class="flex flex-col sm:flex-row gap-2 mt-3"><select class="delivery-admin-select" data-assign="${esc(o.id)}" aria-label="Domiciliario para este pedido"><option value="">Selecciona domiciliario</option>${choices}</select><button type="button" class="delivery-admin-primary" data-assign-btn="${esc(o.id)}" ${choices?'':'disabled'}>Asignar y marcar EN CAMINO</button></div></article>`;
+      return `<article class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Foto del producto">`:'<i class="fa-solid fa-box"></i>'}</div><div class="min-w-0 flex-1"><p class="text-xs font-black">${esc(o.numero_pedido||o.id)}</p><p class="text-[11px] text-slate-500">Entrega: ${esc(o.fecha_entrega||'Sin fecha')}</p><p class="text-[11px] text-slate-600 mt-1">${esc(o.cliente_nombre||'Cliente CUPISSA')} · ${esc(o.contacto||o.telefono)}</p><strong class="block text-pink-700 text-sm mt-1">Por cobrar: ${money(Math.max(0,value))}</strong></div></div><div class="flex flex-col sm:flex-row gap-2 mt-3"><select class="delivery-admin-select" data-assign="${esc(o.id)}" aria-label="Domiciliario para este pedido"><option value="">Selecciona domiciliario</option><option value="TRANSPORTADORA">TRANSPORTADORA · Interrapidísimo</option>${choices}</select><button type="button" class="delivery-admin-primary" data-assign-btn="${esc(o.id)}">Asignar y marcar EN CAMINO</button></div></article>`;
    }).join('')||'<p class="p-5 text-slate-500 text-sm">No hay pedidos pendientes en departamento de despacho.</p>';
     root.querySelectorAll('[data-assign-btn]').forEach(button=>button.addEventListener('click',()=>assignOrder(button.dataset.assignBtn,button)));
    }
@@ -94,6 +95,11 @@
        const src=photo(o), remaining=Math.max(0,Number(o.total||0)+Number(o.envio??o.domicilio_envio??0)-Number(o.anticipo||0));
        return `<div class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Producto">`:'<i class="fa-solid fa-box"></i>'}</div><div><strong>Pedido ${esc(o.numero_pedido||d.pedido_id)}</strong><p class="text-xs">${esc(c?c.nombres+' '+c.apellidos:'Domiciliario')} · EN CAMINO</p><strong class="text-pink-700">Por cobrar: ${money(remaining)}</strong></div></div></div>`;
      }).join('')||'<p class="text-xs text-slate-500">Sin repartos en camino.</p>';
+   }
+   const carrierRoot=$('domicilios-transportadora');
+   if(carrierRoot){carrierRoot.innerHTML=shipments.map(o=>`<article class="delivery-admin-card"><strong>Pedido ${esc(o.numero||o.pedido_id)}</strong><p>Interrapidísimo · ${o.entregado_en?'ENTREGADO':'EN CAMINO'}</p><button type="button" class="delivery-admin-primary" data-guide="${esc(o.pedido_id)}">Ver foto de guía</button> ${o.entregado_en?'':`<button type="button" class="delivery-admin-primary" data-carrier-done="${esc(o.pedido_id)}">Marcar entregado</button>`}</article>`).join('')||'<p>No hay envíos por transportadora.</p>';
+     carrierRoot.querySelectorAll('[data-guide]').forEach(b=>b.onclick=async()=>{try{const data=await request('view_guide',{pedido_id:b.dataset.guide});const overlay=document.createElement('div');overlay.className='delivery-proof-overlay';overlay.innerHTML=`<div class="delivery-proof-card"><button type="button">Cerrar ×</button><h3>Guía de Interrapidísimo</h3><img src="${esc(data.foto_url)}" alt="Guía"></div>`;overlay.querySelector('button').onclick=()=>overlay.remove();document.body.appendChild(overlay);}catch(e){alert(e.message);}});
+     carrierRoot.querySelectorAll('[data-carrier-done]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Confirmar que la transportadora entregó este pedido?'))return;b.disabled=true;try{const data=await request('complete_shipment',{pedido_id:b.dataset.carrierDone});await fetchData();alert(data.correo?.ok?'Entrega registrada y correo confirmado.':'Entrega registrada. Correo no confirmado: '+(data.correo?.warning||''));}catch(e){alert(e.message);}finally{b.disabled=false;}});
    }
    const pickupRoot=$('domicilios-recogidas');
    if(pickupRoot){
@@ -116,7 +122,15 @@
  async function assignOrder(id,button){
    const select=$('domicilios-pendientes')?.querySelector(`[data-assign="${CSS.escape(id)}"]`);
    const courier=select?.value;
-   if(!courier)return alert('Selecciona un domiciliario registrado.');
+   if(!courier)return alert('Selecciona un domiciliario o transportadora.');
+   if(courier==='TRANSPORTADORA'){
+     const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';
+     input.onchange=async()=>{const file=input.files?.[0];if(!file)return;button.disabled=true;try{
+       if(file.size>10*1024*1024)throw new Error('Foto de máximo 10 MB.');
+       const img=await createImageBitmap(file);const scale=Math.min(1,1600/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close();
+       await request('assign_shipment',{pedido_id:id,foto:canvas.toDataURL('image/jpeg',0.82)});await fetchData();
+     }catch(e){alert(e.message);}finally{button.disabled=false;}};input.click();return;
+   }
    if(!confirm(`¿Asignar el pedido ${id} y marcarlo EN CAMINO?`))return;
    button.disabled=true;button.textContent='Asignando…';
    try{
