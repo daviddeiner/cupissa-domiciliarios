@@ -143,13 +143,13 @@ async function resolveOrderRecipient(order:any) {
   console.warn('[cupissa-domicilios] Pedido sin destinatario resoluble', {orderId:String(order.id),linkedIds:ids.length,phonePresent:!!phone});
   return null;
 }
-async function deliveryEmail(order:any) {
+async function deliveryEmail(order:any,carrier=false) {
   const mailer=env('CUPISSA_MAILER_URL'),secret=env('CUPISSA_MAILER_SECRET');
   if(!mailer||!secret)return {ok:false,warning:'Faltan CUPISSA_MAILER_URL o CUPISSA_MAILER_SECRET en Secrets.'};
   const recipient=await resolveOrderRecipient(order);
   if(!recipient)return {ok:false,warning:'No fue posible relacionar este pedido con un correo de cliente. Revisa el vínculo del pedido en clientes_web o clientes.'};
   const id=text(order.numero_pedido||order.codigo||order.id);
-  const body=`<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body style="margin:0;background:#fff5fa;font-family:Arial,Helvetica,sans-serif;color:#29212a"><table role="presentation" width="100%"><tr><td align="center" style="padding:28px 12px"><table role="presentation" style="max-width:600px;width:100%;background:white;border-radius:18px;overflow:hidden"><tr><td style="background:#f4699a;padding:20px 25px;color:white;font-size:28px;font-weight:bold">cupissa</td></tr><tr><td style="padding:30px 24px"><h1 style="font-size:25px">¡Tu pedido fue entregado!</h1><p>Hola ${escapeHtml(recipient.name)}, tu pedido <strong>${escapeHtml(id)}</strong> de CUPISSA fue entregado.</p><p>Puedes consultar la fotografía y la firma de la entrega en tu perfil.</p><p style="margin:30px 0"><a href="https://cupissa.com/perfil/" style="background:#e62983;color:#fff;text-decoration:none;padding:15px 20px;border-radius:10px;font-weight:bold">VER MI ENTREGA</a></p><p>Gracias por elegir CUPISSA.</p></td></tr><tr><td style="padding:17px 24px;background:#fff5fa;font-size:12px;color:#766b73">CUPISSA · <a href="https://cupissa.com/">cupissa.com</a></td></tr></table></td></tr></table></body></html>`;
+  const body=`<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body style="margin:0;background:#fff5fa;font-family:Arial,Helvetica,sans-serif;color:#29212a"><table role="presentation" width="100%"><tr><td align="center" style="padding:28px 12px"><table role="presentation" style="max-width:600px;width:100%;background:white;border-radius:18px;overflow:hidden"><tr><td style="background:#f4699a;padding:20px 25px;color:white;font-size:28px;font-weight:bold">cupissa</td></tr><tr><td style="padding:30px 24px"><h1 style="font-size:25px">¡Tu pedido fue entregado!</h1><p>Hola ${escapeHtml(recipient.name)}, tu pedido <strong>${escapeHtml(id)}</strong> de CUPISSA fue entregado.</p><p>${carrier?'Puedes consultar la foto de la guía en tu perfil.':'Puedes consultar la fotografía y la firma de la entrega en tu perfil.'}</p><p style="margin:30px 0"><a href="https://cupissa.com/perfil/" style="background:#e62983;color:#fff;text-decoration:none;padding:15px 20px;border-radius:10px;font-weight:bold">VER MI ENTREGA</a></p><p>Gracias por elegir CUPISSA.</p></td></tr><tr><td style="padding:17px 24px;background:#fff5fa;font-size:12px;color:#766b73">CUPISSA · <a href="https://cupissa.com/">cupissa.com</a></td></tr></table></td></tr></table></body></html>`;
   const response=await fetch(mailer,{method:'POST',headers:{'content-type':'application/json','x-cupissa-mailer-secret':secret},body:JSON.stringify({to:recipient.email,subject:`CUPISSA | Pedido ${id} entregado`,html:body,text:`Hola ${recipient.name}, tu pedido ${id} fue entregado. Consulta el comprobante en https://cupissa.com/perfil/`,idempotencyKey:`order-delivered:pedidos_web:${order.id}`,fromName:'CUPISSA',secret})});
   const raw=await response.text();
   let data:any={};try{data=JSON.parse(raw)}catch{};
@@ -191,6 +191,40 @@ Deno.serve(async req=>{
     const action=text(body.action);
     const {user,token,scoped}=await userFromRequest(req);
     const isAdmin=text(user.email).toLowerCase()===adminEmail() && !!user.email_confirmed_at;
+    if(action==='list_shipments') {
+      if(!isAdmin)return fail('Solo el administrador puede gestionar transportadoras.',403);
+      const {data,error}=await admin.from('cupissa_transportadora').select('pedido_id,entregado_en,asignado_en').order('asignado_en',{ascending:false}).limit(500);if(error)throw error;
+      return out({ok:true,shipments:data||[]});
+    }
+    if(action==='assign_shipment') {
+      if(!isAdmin)return fail('Solo el administrador puede asignar transportadoras.',403);
+      const id=validId(body.pedido_id), match=/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(body.foto||'');
+      if(!match||match[1].length>4200000)return fail('Adjunta una guía JPG válida de máximo 3 MB.',400);
+      const bytes=Uint8Array.from(atob(match[1]),c=>c.charCodeAt(0));if(bytes.length<40||bytes.length>3145728||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255)return fail('Fotografía inválida.',400);
+      const path=`guias/${id}/${crypto.randomUUID()}.jpg`;
+      const {error:upload}=await admin.storage.from('cupissa-entregas').upload(path,bytes,{contentType:'image/jpeg',upsert:false});if(upload)throw upload;
+      const {error}=await admin.rpc('cupissa_transportadora_asignar',{p_pedido_id:id,p_guia_path:path});
+      if(error){await admin.storage.from('cupissa-entregas').remove([path]);throw error;}
+      return out({ok:true});
+    }
+    if(action==='complete_shipment') {
+      if(!isAdmin)return fail('Solo el administrador puede confirmar la entrega.',403);
+      const id=validId(body.pedido_id);
+      const {data:done,error}=await admin.rpc('cupissa_transportadora_entregar',{p_pedido_id:id});if(error)throw error;
+      if(done!==true)return fail('El pedido ya fue entregado o no está en camino.',409);
+      const {data:order,error:oe}=await admin.from('pedidos_web').select('*').eq('id',id).single();if(oe)throw oe;
+      let correo:any={ok:false,warning:'No se confirmó el correo.'};try{correo=await deliveryEmail(order,true);}catch(e){console.error(e);}
+      return out({ok:true,entregado:true,correo});
+    }
+    if(action==='list_guides'||action==='view_guide') {
+      const ids=action==='view_guide'?[validId(body.pedido_id)]:[...new Set((Array.isArray(body.pedido_ids)?body.pedido_ids:[]).slice(0,150).map(validId))];
+      if(!ids.length)return out({ok:true,ids:[]});
+      const {data,error}=await admin.from('cupissa_transportadora').select('pedido_id,guia_path').in('pedido_id',ids);if(error)throw error;
+      const allowed=[];for(const row of data||[]){let can=isAdmin;if(!can){const r=await scoped.rpc('cupissa_domicilios_cliente_autorizado',{p_pedido_id:row.pedido_id});can=!r.error&&r.data===true;}if(can)allowed.push(row);}
+      if(action==='list_guides')return out({ok:true,ids:allowed.map(r=>String(r.pedido_id))});
+      if(!allowed.length)return fail('Guía no disponible o no autorizada.',404);
+      const {data:signed,error:se}=await admin.storage.from('cupissa-entregas').createSignedUrl(allowed[0].guia_path,300);if(se||!signed?.signedUrl)throw se||new Error('No se pudo abrir la guía.');return out({ok:true,foto_url:signed.signedUrl});
+    }
     if(action==='create_courier') {
       if(!isAdmin) throw new CupissaEdgeError('ADMIN_NOT_AUTHORIZED',
         `Solo la cuenta administrativa verificada puede crear domiciliarios. Correo autenticado: ${text(user.email)||'(sin correo)'}. Revisa CUPISSA_ADMIN_EMAIL en Secrets.`,403);
