@@ -8,7 +8,7 @@
 <title>CUPISSA · Domiciliarios</title><link rel="stylesheet" href="assets/style.css?v=20261113smartsearch2">
 <link rel="icon" href="assets/icon-192.png?v=20261126-brand3" type="image/png"><link rel="manifest" href="manifest.webmanifest?v=20261126-brand3"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="apple-touch-icon" href="assets/icon-192.png?v=20261126-brand3">
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script defer src="assets/config.js"></script><script defer src="assets/app.js?v=20261126-fast3"></script>
+<script defer src="assets/config.js"></script><script defer src="assets/operational-push.js?v=20261207"></script><script defer src="assets/app.js?v=20261207-push"></script>
 </head><body>
 <div id="login-screen" class="login-screen">
  <div class="login-card"><div class="brand-mark"><img src="assets/icon-192.png?v=20261126-brand3" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:inherit"></div><p class="eyebrow">CUPISSA · LOGÍSTICA</p><h1>Portal de domicilios</h1><p class="hint">Acceso para repartidores y administración autorizada.</p>
@@ -21,7 +21,7 @@
 <div id="app-screen" hidden>
  <header class="app-header"><div class="brand-header"><div class="brand-icon"><img src="assets/icon-192.png?v=20261126-brand3" alt="" style="width:100%;height:100%;object-fit:contain;border-radius:inherit"></div><div><strong>CUPISSA</strong><small>Mis domicilios</small></div></div><div class="header-actions"><button type="button" id="install-button" class="install-app" hidden>Instalar app</button><button type="button" id="logout-button" aria-label="Cerrar sesión" class="ghost">Salir</button></div></header>
  <main><section class="welcome"><p class="eyebrow">MI RUTA DE HOY</p><h1 id="driver-name">Mis entregas</h1><p>Pedidos asignados y comprobantes de entrega.</p><div class="metric"><div><strong id="pending-count">—</strong><small>En camino</small></div><div><strong id="delivered-count">—</strong><small>Entregados</small></div></div></section>
- <div class="toolbar"><h2>Pedidos asignados</h2><button type="button" id="refresh-button" class="outline">Actualizar</button></div>
+ <div class="toolbar"><h2>Pedidos asignados</h2><button type="button" id="courier-notices" class="outline" style="background:#fce7f3;color:#be185d;border-color:#f9a8d4">🔔 Activar avisos</button><button type="button" id="refresh-button" class="outline">Actualizar</button></div>
  <p id="app-status" role="status" class="status">Consultando asignaciones…</p><section id="orders-list" class="orders-list" aria-live="polite"></section>
  </main>
  <nav class="bottom-nav" aria-label="Navegación"><button type="button" id="show-active" class="active">En camino</button><button type="button" id="show-all">Todos mis pedidos</button></nav>
