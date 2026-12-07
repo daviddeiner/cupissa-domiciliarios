@@ -7,6 +7,21 @@
  const db=window.supabase.createClient(window.CUPISSA_SUPABASE_URL,window.CUPISSA_SUPABASE_ANON_KEY,{auth:{storageKey:'cupissa-courier-session-v1',autoRefreshToken:true,persistSession:true,detectSessionInUrl:false}});
  let session=null,assigned=[],selected=null,proofPhoto=null,filter='active',signaturePoints=0,signing=false,ctx;
  let installPrompt=null;
+ const notifications=window.CupissaOperationalPush?.({db,app:'domicilios',worker:'./sw.js',button:'courier-notices',onOpen:openAssignedNotice});
+ async function openAssignedNotice(id){
+  if(!session)return;
+  try{
+   await loadOrders();
+   const order=assigned.find(o=>String(o.id)===String(id));
+   if(!order){message('app-status','Este pedido ya no está asignado a tu cuenta.');return;}
+   filter='all';render();$('show-all').classList.add('active');$('show-active').classList.remove('active');
+   const card=Array.from($('orders-list').querySelectorAll('[data-order-id]')).find(el=>el.dataset.orderId===String(id))?.closest('.order-card');
+   if(card){card.style.outline='3px solid #e62983';card.style.boxShadow='0 0 0 6px #fce7f3';card.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>{card.style.outline='';card.style.boxShadow='';},5500);}
+   const u=new URL(location.href);u.searchParams.delete('pedido');history.replaceState(null,'',u);
+  }catch(e){message('app-status','No se pudo abrir el pedido. Actualiza tus domicilios.');}
+ }
+ function operationalReady(){notifications?.sync();notifications?.open();}
+
  let navMap=null,navCourierMarker=null,navWatch=null,navOrder=null,navDestination=null,navDestinationApproximate=false,navPosition=null,navRoute=null,navSteps=[],navStepIndex=0,navLastReroute=0,navHeading=0,navReached=false,navLastPersist=0,navLastPersistPosition=null,navSearchAbort=null,navSearchTimer=null,navSearchSeq=0;
  const routeSourceId='cupissa-route',destinationSourceId='cupissa-destination',courierSourceId='cupissa-courier';
  const rad=v=>v*Math.PI/180;
@@ -321,11 +336,11 @@
    if(error)throw error;
    if(isAdmin){if(data?.user?.email?.toLowerCase()!=='contacto@cupissa.com')throw new Error('Acceso administrativo no autorizado.');location.replace('./administracion/');return;}
    session=data.session;
-   btn.textContent='Cargando domicilios…';await loadOrders();show('login-screen',false);show('app-screen',true);
+   btn.textContent='Cargando domicilios…';await loadOrders();show('login-screen',false);show('app-screen',true);operationalReady();
   }catch(error){await db.auth.signOut();message('login-error','No fue posible entrar. Verifica que CUPISSA te haya registrado y que el teléfono/contraseña coincidan. '+(error?.message||''));}
   finally{btn.disabled=false;btn.textContent='Entrar a mis domicilios';}
  });
- $('logout-button').addEventListener('click',async()=>{await db.auth.signOut();session=null;assigned=[];show('app-screen',false);show('login-screen',true);});
+ $('logout-button').addEventListener('click',async()=>{await notifications?.logout();await db.auth.signOut();session=null;assigned=[];show('app-screen',false);show('login-screen',true);});
  $('refresh-button').addEventListener('click',loadOrders);
  $('show-active').onclick=()=>{filter='active';render();$('show-active').classList.add('active');$('show-all').classList.remove('active');};
  $('show-all').onclick=()=>{filter='all';render();$('show-all').classList.add('active');$('show-active').classList.remove('active');};
@@ -410,6 +425,6 @@
  $('preview-close').onclick=()=>show('preview-modal',false);
  window.addEventListener('online',()=>{if(session)loadOrders().catch(()=>{});});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session)loadOrders().catch(()=>{});});
- (async()=>{try{const {data}=await db.auth.getSession();if(!data?.session)return;if(data.session.user?.email?.toLowerCase()==='contacto@cupissa.com'){location.replace('./administracion/');return;}session=data.session;await loadOrders();show('login-screen',false);show('app-screen',true);}
+ (async()=>{try{const {data}=await db.auth.getSession();if(!data?.session)return;if(data.session.user?.email?.toLowerCase()==='contacto@cupissa.com'){location.replace('./administracion/');return;}session=data.session;await loadOrders();show('login-screen',false);show('app-screen',true);operationalReady();}
  catch(_){await db.auth.signOut();show('login-screen',true);show('app-screen',false);}})();
 })();
