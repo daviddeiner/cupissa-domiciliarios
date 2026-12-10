@@ -6,7 +6,7 @@
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&quot;'}[c]));
  const money=v=>'$ '+new Intl.NumberFormat('es-CO').format(Number(v||0));
  const previousSwitch=window.switchTab;
- let couriers=[],assignments=[],pending=[],pickups=[],deliveredRentals=[],activeOrders=[],deliveredOrders=[],shipments=[],currentTab='clientes',loading=false;
+ let couriers=[],assignments=[],pending=[],pickups=[],deliveredRentals=[],activeOrders=[],shipments=[],currentTab='clientes',loading=false;
  function status(message,error=false){const el=$('domicilios-status');if(el){el.textContent=message;el.classList.toggle('text-rose-700',error);}}
  async function request(action,body={}){
    if(!db) throw new Error('No existe una conexión activa con Supabase.');
@@ -45,12 +45,13 @@
  function photo(o){const p=Array.isArray(o.productos)?o.productos.find(p=>p?.imagen_url||p?.imagenes?.[0]):null;
    return p?.imagen_url||p?.imagenes?.[0]||o.imagenes?.[0]||'';
  }
- function details(o={}){
+ function details(o={},expanded=false){
    let items=o.productos; if(typeof items==='string'){try{items=JSON.parse(items)}catch{items=[{nombre:items}]}}
    const list=Array.isArray(items)?items.map(p=>[`${p.cantidad||1} × ${p.nombre||'Producto'}`,p.talla,p.color,p.accesorio,p.referencia,p.modalidad].filter(Boolean).join(' · ')).join('; '):'';
    const tel=o.telefono||o.contacto||'';
    const fields=[['Cliente',o.cliente_nombre||o.nombre_cliente],['Correo',o.correo_cliente||o.email_cliente],['Destino',[o.direccion,o.barrio,o.ciudad].filter(Boolean).join(', ')||o.ubicacion],['Referencia',o.referencia_direccion],['Fecha de entrega',o.fecha_entrega],['Pedido',list],['Nota',o.nota||o.observaciones],['Total productos',money(o.total)],['Envío',money(o.envio??o.domicilio_envio??o.domicilio)],['Anticipo',money(o.anticipo)],['Restante registrado',money(Math.max(0,Number(o.total||0)+Number(o.envio??o.domicilio_envio??o.domicilio??0)-Number(o.anticipo||0)))]];
-   return `<div class="mt-3 space-y-2 text-sm break-words"><div><small class="block text-xs">TELÉFONO</small>${tel?`<a href="tel:${esc(String(tel).replace(/[^+0-9]/g,''))}">${esc(tel)}</a>`:'No disponible'}</div>${fields.map(([k,v])=>`<div><small class="block text-xs">${esc(k.toUpperCase())}</small><strong>${esc(v||'No disponible')}</strong></div>`).join('')}</div>`;
+   const rows=[['Teléfono',tel],...fields];
+   return `<details class="delivery-details" ${expanded?'open':''}><summary>Ver datos del pedido <span aria-hidden="true">⌄</span></summary><dl>${rows.filter(([k,v])=>v!==undefined&&v!==null&&v!=='').map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${k==='Teléfono'?`<a href="tel:${esc(String(v).replace(/[^+0-9]/g,''))}">${esc(v)}</a>`:esc(v)}</dd></div>`).join('')}</dl></details>`;
  }
  async function enrich(rows){
    const unique=[...new Map(rows.filter(Boolean).map(o=>[String(o.id),o])).values()];
@@ -95,7 +96,7 @@
        if(error)throw error;
        for(const o of data||[])carrierOrders.set(String(o.id),o);
      }
-     shipments=carrierRows.map(s=>({...s,order:carrierOrders.get(String(s.pedido_id))||null})).sort((x,y)=>Number(!!x.entregado_en)-Number(!!y.entregado_en));couriers=c.data||[];assignments=d.data||[];pending=orders.data||[];pickups=collection.data||[];activeOrders=active.data||[];deliveredRentals=(rentals.data||[]).filter(o=>String(o.tipo_pedido||o.tipo_servicio||'').toUpperCase()==='ALQUILER'||(Array.isArray(o.productos)&&o.productos.some(p=>String(p.modalidad||'').toUpperCase()==='ALQUILER'))).filter(o=>!pickups.some(p=>String(p.pedido_id)===String(o.id)&&p.recogido_en));deliveredOrders=(rentals.data||[]).filter(o=>assignments.some(d=>d.entregado_en&&String(d.pedido_id)===String(o.id)));await enrich([...pending,...activeOrders,...deliveredRentals,...deliveredOrders,...shipments.map(s=>s.order)]);render();
+     shipments=carrierRows.map(s=>({...s,order:carrierOrders.get(String(s.pedido_id))||null})).sort((x,y)=>Number(!!x.entregado_en)-Number(!!y.entregado_en));couriers=c.data||[];assignments=d.data||[];pending=orders.data||[];pickups=collection.data||[];activeOrders=active.data||[];deliveredRentals=(rentals.data||[]).filter(o=>String(o.tipo_pedido||o.tipo_servicio||'').toUpperCase()==='ALQUILER'||(Array.isArray(o.productos)&&o.productos.some(p=>String(p.modalidad||'').toUpperCase()==='ALQUILER'))).filter(o=>!pickups.some(p=>String(p.pedido_id)===String(o.id)&&p.recogido_en));await enrich([...pending,...activeOrders,...deliveredRentals,...shipments.map(s=>s.order)]);render();
      status(`${pending.length} pedido(s) por asignar · ${couriers.filter(c=>c.activo).length} domiciliario(s) activo(s).`);
    }catch(error){status('No se pudieron consultar los domicilios. Ejecuta el SQL e instala la Edge Function cupissa-domicilios. '+(error.message||error),true);}
    finally{loading=false;}
@@ -116,11 +117,10 @@
        const c=couriers.find(x=>x.id===d.domiciliario_id);
        const o=activeOrders.find(x=>String(x.id)===String(d.pedido_id))||{};
        const src=photo(o), remaining=Math.max(0,Number(o.total||0)+Number(o.envio??o.domicilio_envio??o.domicilio??0)-Number(o.anticipo||0));
-       return `<div class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Producto">`:'<i class="fa-solid fa-box"></i>'}</div><div><strong>Pedido ${esc(o.numero_pedido||d.pedido_id)}</strong><p class="text-xs">${esc(c?c.nombres+' '+c.apellidos:'Domiciliario')} · EN CAMINO</p><strong class="text-pink-700">Por cobrar: ${money(remaining)}</strong></div></div>${details(o)}<button type="button" class="delivery-admin-primary mt-3" data-admin-done="${esc(d.pedido_id)}">Marcar entregado (excepción)</button></div>`;
+       return `<div class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Producto">`:'<i class="fa-solid fa-box"></i>'}</div><div><strong>Pedido ${esc(o.numero_pedido||d.pedido_id)}</strong><p class="text-xs">${esc(c?c.nombres+' '+c.apellidos:'Domiciliario')} · EN CAMINO</p><strong class="text-pink-700">Por cobrar: ${money(remaining)}</strong></div></div>${details(o)}<button type="button" class="delivery-admin-primary mt-3" data-admin-done="${esc(d.pedido_id)}">Marcar entregado</button></div>`;
      }).join('')||'<p class="text-xs text-slate-500">Sin repartos en camino.</p>';
-     assigned.querySelectorAll('[data-admin-done]').forEach(b=>b.onclick=async()=>{const motivo=prompt('Motivo de la excepción (cliente no firma, inconveniente de cámara, etc.). Confirma únicamente si verificaste la entrega real:');if(motivo===null)return;if(motivo.trim().length<5||motivo.trim().length>300)return alert('Indica un motivo de 5 a 300 caracteres.');if(!confirm('¿Confirmas que el pedido fue entregado realmente? Se guardará tu autorización sin exigir foto ni firma.'))return;b.disabled=true;try{await request('admin_complete_delivery',{pedido_id:b.dataset.adminDone,motivo:motivo.trim()});await fetchData();alert('Entrega confirmada por administrador.');}catch(e){alert(e.message);}finally{b.disabled=false;}});
+     assigned.querySelectorAll('[data-admin-done]').forEach(b=>b.onclick=async()=>{if(!await window.cupissaDialog('¿Confirmas que el cliente recibió el pedido? No se solicitará foto ni firma.',{title:'Confirmar entrega',cancel:true,okLabel:'Entregado'}))return;b.disabled=true;try{await request('admin_complete_delivery',{pedido_id:b.dataset.adminDone,motivo:"Confirmación administrativa sin comprobante"});await fetchData();alert('Entrega confirmada por administrador.');}catch(e){alert(e.message);}finally{b.disabled=false;}});
    }
-   const history=$('domicilios-entregados');if(history){history.innerHTML=deliveredOrders.map(o=>{const d=assignments.find(a=>String(a.pedido_id)===String(o.id)),c=couriers.find(x=>x.id===d?.domiciliario_id);return `<article class="delivery-admin-card" data-admin-order="${esc(o.id)}"><strong>${esc(o.numero_pedido||o.id)}</strong><p>${esc([c?.nombres,c?.apellidos].filter(Boolean).join(' '))} · ENTREGADO</p>${details(o)}${d?.motivo_sin_firma?`<p class="mt-2">Excepción: ${esc(d.motivo_sin_firma)}</p>`:''}<button type="button" class="delivery-admin-primary mt-3" data-proof="${esc(o.id)}">Ver comprobante</button></article>`;}).join('')||'<p>Sin entregas registradas.</p>';history.querySelectorAll('[data-proof]').forEach(b=>b.onclick=()=>window.cupissaVerEntregaAdmin(b.dataset.proof));}
    const carrierRoot=$('domicilios-transportadora');
    if(carrierRoot){carrierRoot.innerHTML=shipments.map(s=>{
      const o=s.order,src=o?photo(o):'';
@@ -130,7 +130,7 @@
      return `<article class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Foto del producto">`:'<i class="fa-solid fa-box"></i>'}</div><div class="min-w-0 flex-1"><strong>Pedido ${esc(o?.numero_pedido||o?.codigo||s.pedido_id)}</strong><p class="text-xs">Interrapidísimo · ${s.entregado_en?'ENTREGADO':'EN CAMINO'}</p></div></div>${details(o||{})}<div class="flex flex-wrap gap-2 mt-3"><button type="button" class="delivery-admin-primary" data-guide="${esc(s.pedido_id)}">Ver foto de guía</button> ${s.entregado_en?'':`<button type="button" class="delivery-admin-primary" data-carrier-done="${esc(s.pedido_id)}">Marcar entregado</button>`}</div></article>`;
    }).join('')||'<p>No hay envíos por transportadora.</p>';
      carrierRoot.querySelectorAll('[data-guide]').forEach(b=>b.onclick=async()=>{try{const data=await request('view_guide',{pedido_id:b.dataset.guide});const overlay=document.createElement('div');overlay.className='delivery-proof-overlay';overlay.innerHTML=`<div class="delivery-proof-card"><button type="button">Cerrar ×</button><h3>Guía de Interrapidísimo</h3><img src="${esc(data.foto_url)}" alt="Guía"></div>`;overlay.querySelector('button').onclick=()=>overlay.remove();document.body.appendChild(overlay);}catch(e){alert(e.message);}});
-     carrierRoot.querySelectorAll('[data-carrier-done]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Confirmar que la transportadora entregó este pedido?'))return;b.disabled=true;try{const data=await request('complete_shipment',{pedido_id:b.dataset.carrierDone});await fetchData();alert(data.correo?.ok?'Entrega registrada y correo confirmado.':'Entrega registrada. Correo no confirmado: '+(data.correo?.warning||''));}catch(e){alert(e.message);}finally{b.disabled=false;}});
+     carrierRoot.querySelectorAll('[data-carrier-done]').forEach(b=>b.onclick=async()=>{if(!await window.cupissaConfirm('¿Confirmar que la transportadora entregó este pedido?'))return;b.disabled=true;try{const data=await request('complete_shipment',{pedido_id:b.dataset.carrierDone});await fetchData();alert(data.correo?.ok?'Entrega registrada y correo confirmado.':'Entrega registrada. Correo no confirmado: '+(data.correo?.warning||''));}catch(e){alert(e.message);}finally{b.disabled=false;}});
    }
    const pickupRoot=$('domicilios-recogidas');
    if(pickupRoot){
@@ -162,7 +162,7 @@
        await request('assign_shipment',{pedido_id:id,foto:canvas.toDataURL('image/jpeg',0.82)});await fetchData();
      }catch(e){alert(e.message);}finally{button.disabled=false;}};input.click();return;
    }
-   if(!confirm(`¿Asignar el pedido ${id} y marcarlo EN CAMINO?`))return;
+   if(!await window.cupissaConfirm('¿Asignar este pedido y marcarlo EN CAMINO?'))return;
    button.disabled=true;button.textContent='Asignando…';
    try{
      const {data,error}=await db.rpc('cupissa_domicilios_asignar_admin',{p_pedido_id:String(id),p_domiciliario_id:courier});
@@ -229,7 +229,7 @@
    })().catch(error=>console.warn('[CUPISSA] Ver entrega:',error));
  };
  window.cupissaCargarDomicilios=fetchData;
- window.cupissaAbrirAvisoEntrega=async id=>{try{const {data:o,error}=await db.from('pedidos_web').select('*').eq('id',id).maybeSingle();if(error||!o)throw error||new Error('Pedido no disponible');await enrich([o]);const el=document.createElement('div');el.className='delivery-proof-overlay';el.innerHTML=`<div class="delivery-proof-card" role="dialog"><button type="button">Cerrar ×</button><h3>Pedido ${esc(o.numero_pedido||id)}</h3>${details(o)}</div>`;el.querySelector('button').onclick=()=>el.remove();document.body.appendChild(el);const u=new URL(location.href);u.searchParams.delete('pedido');history.replaceState(null,'',u);}catch(e){alert(e.message);}};
+ window.cupissaAbrirAvisoEntrega=async id=>{try{const {data:o,error}=await db.from('pedidos_web').select('*').eq('id',id).maybeSingle();if(error||!o)throw error||new Error('Pedido no disponible');await enrich([o]);const el=document.createElement('div');el.className='delivery-proof-overlay';el.innerHTML=`<div class="delivery-proof-card" role="dialog"><button type="button">Cerrar ×</button><h3>Pedido ${esc(o.numero_pedido||id)}</h3>${details(o,true)}</div>`;el.querySelector('button').onclick=()=>el.remove();document.body.appendChild(el);const u=new URL(location.href);u.searchParams.delete('pedido');history.replaceState(null,'',u);}catch(e){alert(e.message);}};
 
  window.switchTab=function(tab){
    if(tab==='domicilios'){

@@ -1,14 +1,14 @@
 CUPISSA DOMICILIARIOS — 10/12/2026
 
-1. Ejecutar en SQL Editor supabase/20261210_ADMIN_ENTREGAS.sql (requiere las tablas ya instaladas de domicilios y push operativo V2).
+1. Solo si no se ejecutó anteriormente: ejecutar en SQL Editor supabase/20261210_ADMIN_ENTREGAS.sql (requiere las tablas ya instaladas de domicilios y push operativo V2).
 2. Desplegar las dos funciones incluidas: cupissa-domicilios y cupissa-push-operativo. No sustituir cupissa-cola-correos, cupissa-emails, ni otras funciones de correo. Mantener el cron push existente.
 3. Publicar el contenido del ZIP de la app DOMICILIARIOS. No es necesario cambiar la web, app de clientes ni el ADMIN principal.
 4. Entrar en domis.cupissa.com con la cuenta administradora contacto@cupissa.com. Activar Notificaciones y permitir en el dispositivo. La nueva suscripción admin_domicilios es independiente de la de repartidores y la del ADMIN principal. Hacer prueba.
 5. Probar una entrega real de prueba desde una cuenta de domiciliario: foto desde cámara integrada, firma, confirmar; debe llegar aviso al administrador suscrito. Al tocarlo se abre la ficha completa autenticada.
-6. Probar excepción de administrador solo en un pedido que efectivamente se entregó: motivo obligatorio; se conserva quién autorizó y cuándo. No se inventa firma o fotografía. No se envía aviso que atribuya falsamente la entrega a un repartidor cuando la marca el administrador.
+6. Probar excepción de administrador solo en un pedido que efectivamente se entregó: sin solicitar motivo; se registra una marca administrativa interna; se conserva quién autorizó y cuándo. No se inventa firma o fotografía. No se envía aviso que atribuya falsamente la entrega a un repartidor cuando la marca el administrador.
 
 Cámara: se intenta capturar en la propia página, sin lanzar la cámara externa. También se puede adjuntar una foto de galería. Se guarda un borrador por usuario y pedido en almacenamiento del dispositivo, se elimina al cerrar el comprobante, confirmar o cerrar sesión. Si el sistema operativo termina la aplicación antes de devolver una foto, se recupera el pedido pero puede ser necesario tomar la foto nuevamente. No se ha probado en un dispositivo físico.
 
-Privacidad: la notificación muestra repartidor, pedido, nombre de cliente, productos, variantes e importes disponibles; teléfono, correo y dirección están disponibles al abrir la ficha autenticada. Android puede truncar textos extensos. No se reconfiguran secrets ni la cola de correos.
+Privacidad: la notificación muestra solo repartidor y número de pedido. Los datos completos están disponibles al abrir la ficha autenticada. No se reconfiguran secrets ni la cola de correos.
 
 Pruebas locales: sintaxis JavaScript/TypeScript y comprobación de identificadores HTML. SQL y Web Push requieren validación en el proyecto de producción.

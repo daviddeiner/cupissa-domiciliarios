@@ -82,3 +82,9 @@
 }
 
 .cupissa-accessory-drop-hint{margin-top:7px;color:#047857;font-weight:800;font-size:10px;line-height:1.45}
+
+/* Detalles compactos, disponibles a demanda. */
+.delivery-details{margin-top:8px;border:1px solid #f2dce8;border-radius:10px;font-size:12px;overflow:hidden}
+.delivery-details summary{display:flex;justify-content:space-between;align-items:center;padding:8px 11px;color:#be185d;font-weight:700;cursor:pointer;list-style:none;background:#fff5fa}
+.delivery-details summary::-webkit-details-marker{display:none}.delivery-details[open] summary span{transform:rotate(180deg)}
+.delivery-details dl{margin:0;padding:5px 10px}.delivery-details dl>div{display:grid;grid-template-columns:minmax(82px,32%) minmax(0,1fr);gap:8px;padding:4px 0;border-bottom:1px solid #f6e8ef;line-height:1.35}.delivery-details dl>div:last-child{border:0}.delivery-details dt{color:#64748b;font-size:11px}.delivery-details dd{margin:0;font-weight:600;overflow-wrap:anywhere}.delivery-admin-card{padding:.75rem}.admin-dark .delivery-details summary{background:#381d30;color:#f9a8d4}.admin-dark .delivery-details{border-color:#654153}.admin-dark .delivery-details dl>div{border-color:#654153}.admin-dark .delivery-details dt{color:#cbd5e1}
