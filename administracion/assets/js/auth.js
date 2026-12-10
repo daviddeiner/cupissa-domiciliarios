@@ -72,5 +72,5 @@ async function handleAdminLogin(e){ e.preventDefault();const button=e.target.que
  if(!supabaseClient)throw new Error('No hay conexión con Supabase.');
  const {data,error}=await supabaseClient.auth.signInWithPassword({email,password:document.getElementById('admin-user-pass').value});if(error)throw error; if(!data?.user)throw new Error('No se recibió una sesión válida.'); await enterAdmin(data.user);
  }catch(error){box.querySelector('span').textContent=error.message||'No fue posible iniciar sesión.';box.classList.remove('hidden');}finally{button.disabled=false;}}
-async function handleAdminLogout(){try{await supabaseClient?.auth.signOut({scope:'local'});}finally{location.replace(LOGOUT_URL);}}
+async function handleAdminLogout(){try{await (typeof adminDeliveryNotices!=='undefined'?adminDeliveryNotices?.logout():null);await supabaseClient?.auth.signOut({scope:'local'});}finally{location.replace(LOGOUT_URL);}}
 document.addEventListener('DOMContentLoaded',async()=>{try{if(!supabaseClient){document.getElementById('admin-supabase-config-notice')?.classList.remove('hidden');return;}const {data}=await supabaseClient.auth.getSession();if(data?.session)await enterAdmin();}catch(e){console.warn(e.message);}});

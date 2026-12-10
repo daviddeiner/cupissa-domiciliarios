@@ -336,11 +336,11 @@
    if(error)throw error;
    if(isAdmin){if(data?.user?.email?.toLowerCase()!=='contacto@cupissa.com')throw new Error('Acceso administrativo no autorizado.');location.replace('./administracion/');return;}
    session=data.session;
-   btn.textContent='Cargando domicilios…';await loadOrders();show('login-screen',false);show('app-screen',true);operationalReady();
+   btn.textContent='Cargando domicilios…';await loadOrders();show('login-screen',false);show('app-screen',true);operationalReady();restoreProofDraft();
   }catch(error){await db.auth.signOut();message('login-error','No fue posible entrar. Verifica que CUPISSA te haya registrado y que el teléfono/contraseña coincidan. '+(error?.message||''));}
   finally{btn.disabled=false;btn.textContent='Entrar a mis domicilios';}
  });
- $('logout-button').addEventListener('click',async()=>{await notifications?.logout();await db.auth.signOut();session=null;assigned=[];show('app-screen',false);show('login-screen',true);});
+ $('logout-button').addEventListener('click',async()=>{stopCamera();clearProofDraft();await notifications?.logout();await db.auth.signOut();session=null;assigned=[];show('app-screen',false);show('login-screen',true);});
  $('refresh-button').addEventListener('click',loadOrders);
  $('show-active').onclick=()=>{filter='active';render();$('show-active').classList.add('active');$('show-all').classList.remove('active');};
  $('show-all').onclick=()=>{filter='all';render();$('show-all').classList.add('active');$('show-active').classList.remove('active');};
@@ -379,26 +379,44 @@
   ctx=canvas.getContext('2d');ctx.scale(pixelRatio,pixelRatio);ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width/pixelRatio,canvas.height/pixelRatio);
   ctx.strokeStyle='#1c1c2c';ctx.lineWidth=2.7;ctx.lineCap='round';ctx.lineJoin='round';signaturePoints=0;
  }
+ const draftKey=()=>session?.user?.id?'cupissa-proof-draft-v2:'+session.user.id:null;
+ function saveProofDraft(){try{const key=draftKey();if(key&&selected)localStorage.setItem(key,JSON.stringify({id:String(selected.id),photo:proofPhoto||null,at:Date.now()}));}catch(e){console.warn('No se pudo guardar borrador de entrega',e);}}
+ function clearProofDraft(){try{const key=draftKey();if(key)localStorage.removeItem(key);}catch{}}
+ function restoreProofDraft(){try{const key=draftKey();const d=key?JSON.parse(localStorage.getItem(key)||'null'):null;if(!d)return;const o=assigned.find(x=>String(x.id)===d.id&&!x.entregado_en&&x.estado==='EN CAMINO'&&x.tipo_operacion!=='RECOGIDA');if(!o||Date.now()-d.at>86400000){clearProofDraft();return;}openProof(o,d.photo);message('proof-error',d.photo?'Se recuperó tu fotografía. Continúa a la firma.':'Se recuperó el pedido. Si la cámara no devolvió la fotografía, vuelve a tomarla o adjúntala desde la galería.');}catch(e){console.warn('Borrador no disponible',e);}}
+ let cameraStream=null,cameraEpoch=0;
+ function stopCamera(){cameraEpoch++;if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;$('camera-video').srcObject=null;show('camera-panel',false);$('camera-open').disabled=false;}
+ $('camera-open').onclick=async()=>{if(!selected)return;saveProofDraft();stopCamera();const epoch=cameraEpoch;const id=selected.id;$('camera-open').disabled=true;try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('Cámara integrada no disponible');const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280,max:1920},height:{ideal:720,max:1080}}});if(cameraEpoch!==epoch||selected?.id!==id){stream.getTracks().forEach(t=>t.stop());return;}cameraStream=stream;$('camera-video').srcObject=stream;show('camera-panel',true);await $('camera-video').play();message('proof-error','');}catch(e){if(cameraEpoch===epoch){stopCamera();message('proof-error','No se pudo abrir la cámara integrada. Permite el acceso a cámara o adjunta una foto de la galería.');}}};
+ $('camera-cancel').onclick=stopCamera;
+ $('camera-capture').onclick=()=>{const v=$('camera-video');if(!selected||!cameraStream||!v.videoWidth||!v.videoHeight)return;try{const k=Math.min(1,1024/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(v.videoWidth*k));c.height=Math.max(1,Math.round(v.videoHeight*k));c.getContext('2d').drawImage(v,0,0,c.width,c.height);proofPhoto=c.toDataURL('image/jpeg',.78);c.width=1;c.height=1;saveProofDraft();stopCamera();$('photo-preview').src=proofPhoto;show('photo-preview',true);$('photo-next').disabled=false;message('proof-error','');}catch(e){message('proof-error','No se pudo capturar la fotografía. Intenta nuevamente.');}};
+ window.addEventListener('pagehide',()=>{if(cameraStream){saveProofDraft();stopCamera();}});
+ $('delivery-photo').addEventListener('click',()=>{stopCamera();saveProofDraft();});
  $('delivery-photo').addEventListener('change',async e=>{
-  const file=e.target.files?.[0];show('photo-preview',false);proofPhoto=null;$('photo-next').disabled=true;
-  if(!file)return;
-  if(!file.type.startsWith('image/')||file.size>10*1024*1024){message('proof-error','Selecciona una foto JPG/PNG/WEBP de máximo 10 MB.');return;}
-  try{proofPhoto=await compressImage(file,1280,.78);$('photo-preview').src=proofPhoto;show('photo-preview',true);$('photo-next').disabled=false;message('proof-error','');}
-  catch(error){message('proof-error','No se pudo procesar la fotografía. '+error.message);}
+  const file=e.target.files?.[0],orderId=selected?.id;if(!file)return;
+  $('photo-next').disabled=true;message('proof-error','Procesando fotografía…');
+  try{if(!file.type.startsWith('image/')&&file.type!=='')throw new Error('Selecciona una fotografía.');if(file.size>35*1024*1024)throw new Error('La fotografía supera 35 MB. Usa una imagen más pequeña.');const photo=await compressImage(file,1024,.72);if(selected?.id!==orderId)return;proofPhoto=photo;saveProofDraft();$('photo-preview').src=photo;show('photo-preview',true);message('proof-error','');}
+  catch(error){if(selected?.id===orderId)message('proof-error','No se pudo procesar la fotografía. '+error.message);}
+  finally{if(selected?.id===orderId){$('photo-next').disabled=!proofPhoto;e.target.value='';}}
  });
- function compressImage(file,maxSide,quality){return new Promise((resolve,reject)=>{
-   const url=URL.createObjectURL(file);const image=new Image();image.onload=()=>{
-      try{const scale=Math.min(1,maxSide/Math.max(image.width,image.height));const canvas=document.createElement('canvas');
-      canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
-      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);URL.revokeObjectURL(url);resolve(canvas.toDataURL('image/jpeg',quality));
-      }catch(error){URL.revokeObjectURL(url);reject(error);}
-   };image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('La imagen no se puede abrir.'));};image.src=url;
-  });}
- function openProof(o){selected=o;proofPhoto=null;signaturePoints=0;show('proof-modal',true);show('photo-step',true);show('signature-step',false);$('proof-title').textContent='Pedido '+o.numero;$('proof-client').textContent=o.nombre_cliente;
-  $('proof-form').reset();show('photo-preview',false);$('photo-next').disabled=true;message('proof-error','');}
- function closeProof(){show('proof-modal',false);selected=null;proofPhoto=null;}
+ async function compressImage(file,maxSide,quality){
+  let image,url,bitmap;
+  try{
+   if(typeof createImageBitmap==='function'){
+    // Read JPEG dimensions without decoding a huge full-resolution canvas.
+    const head=new DataView(await file.slice(0,262144).arrayBuffer());let w=0,h=0;
+    if(head.byteLength>4&&head.getUint16(0)===0xffd8){let i=2;while(i+8<head.byteLength){if(head.getUint8(i++)!==255)break;const mark=head.getUint8(i++);if(mark===0xda||mark===0xd9)break;const len=head.getUint16(i);if(len<2||i+len>head.byteLength)break;if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(mark)){h=head.getUint16(i+3);w=head.getUint16(i+5);break;}i+=len;}}
+    const scale=w&&h?Math.min(1,maxSide/Math.max(w,h)):1;
+    if(w&&h){try{bitmap=await createImageBitmap(file,{resizeWidth:Math.max(1,Math.round(w*scale)),resizeHeight:Math.max(1,Math.round(h*scale)),resizeQuality:'medium'});}catch{}}
+    if(!bitmap&&file.size<5*1024*1024){try{bitmap=await createImageBitmap(file);}catch{}}
+   }
+   if(bitmap)image=bitmap;else{if(file.size>8*1024*1024)throw new Error('El teléfono no permite reducir esta foto de forma segura. Usa una resolución inferior o adjunta una foto de la galería.');url=URL.createObjectURL(file);image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('La imagen no se puede abrir.'));im.src=url;});}
+   const scale=Math.min(1,maxSide/Math.max(image.width,image.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(image.width*scale));c.height=Math.max(1,Math.round(image.height*scale));c.getContext('2d').drawImage(image,0,0,c.width,c.height);const result=c.toDataURL('image/jpeg',quality);c.width=1;c.height=1;return result;
+  }finally{bitmap?.close();if(url)URL.revokeObjectURL(url);}
+ }
+ function openProof(o,restoredPhoto=null){selected=o;proofPhoto=restoredPhoto;signaturePoints=0;show('proof-modal',true);show('photo-step',true);show('signature-step',false);$('proof-title').textContent='Pedido '+o.numero;$('proof-client').textContent=o.nombre_cliente;
+  $('proof-form').reset();show('photo-preview',!!proofPhoto);if(proofPhoto)$('photo-preview').src=proofPhoto;else $('photo-preview').removeAttribute('src');$('photo-next').disabled=!proofPhoto;message('proof-error','');saveProofDraft();}
+ function closeProof(){stopCamera();clearProofDraft();show('proof-modal',false);selected=null;proofPhoto=null;$('photo-preview').removeAttribute('src');}
  $('proof-close').onclick=closeProof;
- $('photo-next').onclick=()=>{if(!proofPhoto)return;show('photo-step',false);show('signature-step',true);requestAnimationFrame(resetSignature);};
+ $('photo-next').onclick=()=>{if(!proofPhoto)return;stopCamera();show('photo-step',false);show('signature-step',true);requestAnimationFrame(resetSignature);};
  const canvas=$('signature-canvas');
  const point=e=>{const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
  canvas.addEventListener('pointerdown',e=>{e.preventDefault();signing=true;canvas.setPointerCapture(e.pointerId);const p=point(e);ctx?.beginPath();ctx?.moveTo(p.x,p.y);});
@@ -420,11 +438,11 @@
  });
  async function openDelivery(id){try{
   const r=await call('view_delivery',{pedido_id:String(id)});
-  $('delivery-signed-photo').src=r.foto_url;$('delivery-signed-signature').src=r.firma_url;show('preview-modal',true);
+  for(const [id,url] of [['delivery-signed-photo',r.foto_url],['delivery-signed-signature',r.firma_url]]){const el=$(id);if(url)el.src=url;else el.removeAttribute('src');el.hidden=!url;}show('preview-modal',true);
  }catch(error){alert('No se pudo abrir la entrega: '+error.message);}}
  $('preview-close').onclick=()=>show('preview-modal',false);
  window.addEventListener('online',()=>{if(session)loadOrders().catch(()=>{});});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session)loadOrders().catch(()=>{});});
- (async()=>{try{const {data}=await db.auth.getSession();if(!data?.session)return;if(data.session.user?.email?.toLowerCase()==='contacto@cupissa.com'){location.replace('./administracion/');return;}session=data.session;await loadOrders();show('login-screen',false);show('app-screen',true);operationalReady();}
+ (async()=>{try{const {data}=await db.auth.getSession();if(!data?.session)return;if(data.session.user?.email?.toLowerCase()==='contacto@cupissa.com'){location.replace('./administracion/');return;}session=data.session;await loadOrders();show('login-screen',false);show('app-screen',true);operationalReady();restoreProofDraft();}
  catch(_){await db.auth.signOut();show('login-screen',true);show('app-screen',false);}})();
 })();
