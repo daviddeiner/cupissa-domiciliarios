@@ -1,24 +1,3 @@
-<<<<<<< HEAD
-CUPISSA DOMICILIARIOS — 14/12/2026
-Base: versión compacta del 10/12/2026.
-
-INSTALACIÓN
-1. Ejecutar supabase/20261214_FECHA_ENTREGA_Y_PAGO_TRANSPORTADORA.sql en SQL Editor. Requiere las tablas existentes cupissa_domicilios y cupissa_transportadora.
-2. Desplegar únicamente cupissa-domicilios desde supabase/functions/cupissa-domicilios/index.ts.
-3. Publicar la app DOMICILIARIOS completa (domis.cupissa.com), incluida administracion/. No publicar la carpeta supabase como archivos públicos; conservarla para las migraciones y despliegues.
-4. Si ya instalaste la versión compacta, no vuelvas a ejecutar el SQL del 10/12 ni despliegues cupissa-push-operativo. Se incluyen sin modificaciones para conservar el proyecto completo.
-
-CAMBIOS
-- Un pedido asignado a un domiciliario o transportadora que pasa de EN CAMINO a ENTREGADO toma la fecha de entrega real de Colombia (America/Bogota) en la misma actualización. Incluye la excepción administrativa sin comprobante. No cambia pedidos previamente entregados ni recogidas.
-- Interrapidísimo: los envíos entregados siguen visibles en la cuenta administradora como pendientes de pago. Botón Marcar como pagado, con confirmación; guarda fecha y usuario del administrador. El listado excluye los pagados incluso tras recargar o entrar desde otro equipo.
-- Esta marca es un control interno de liquidación, no un movimiento de caja ni un cambio del estado ENTREGADO. No elimina pedidos, comprobantes, guías ni registros. Los envíos históricos sin marca de pago siguen visibles hasta conciliarlos manualmente.
-- Conserva cámara, diseño compacto, alertas, firma, notificaciones y correo existentes. No se agregan listas permanentes de entregados locales.
-
-PRUEBAS
-- Sintaxis JS y transpilación TS verificadas localmente. SQL, permisos, triggers de cupos/fechas existentes y pruebas reales pendientes en Supabase.
-- Probar entrega de un pedido local con fecha distinta, tanto desde repartidor como desde administrador; verificar fecha real, estado y notificación.
-- Probar Interrapidísimo: marcar entregado, comprobar fecha y botón de pago, marcar pagado y recargar. El pedido debe continuar ENTREGADO y la guía seguir accesible en el perfil autorizado.
-=======
 CUPISSA DOMICILIARIOS — 10/12/2026
 
 1. Solo si no se ejecutó anteriormente: ejecutar en SQL Editor supabase/20261210_ADMIN_ENTREGAS.sql (requiere las tablas ya instaladas de domicilios y push operativo V2).
@@ -33,4 +12,3 @@ Cámara: se intenta capturar en la propia página, sin lanzar la cámara externa
 Privacidad: la notificación muestra solo repartidor y número de pedido. Los datos completos están disponibles al abrir la ficha autenticada. No se reconfiguran secrets ni la cola de correos.
 
 Pruebas locales: sintaxis JavaScript/TypeScript y comprobación de identificadores HTML. SQL y Web Push requieren validación en el proyecto de producción.
->>>>>>> 4587d2262ec9ba3f11812823cbd512c9a189cbbb

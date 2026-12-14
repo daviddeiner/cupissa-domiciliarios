@@ -88,7 +88,7 @@
      if(c.error)throw c.error;if(d.error)throw d.error;if(orders.error)throw orders.error;if(rentals.error)throw rentals.error;if(collection.error)throw collection.error;if(active.error)throw active.error;
      // Consultar los pedidos de cada envío, incluidos los ya entregados.
      // No depender del límite de los repartos normales ni modificar la Edge Function.
-     const carrierRows=(carrier.shipments||[]).filter(s=>!s.pagado_en);
+     const carrierRows=carrier.shipments||[];
      const carrierIds=[...new Set(carrierRows.map(s=>s.pedido_id).filter(Boolean))];
      const carrierOrders=new Map();
      for(let i=0;i<carrierIds.length;i+=100){
@@ -127,21 +127,9 @@
      const destino=o?[o.direccion,o.barrio,o.ciudad].filter(Boolean).join(', ')||o.ubicacion||'Sin destino registrado':'No disponible';
      const telefono=o?.telefono||o?.contacto||'';
      const remaining=o?Math.max(0,Number(o.total||0)+Number(o.envio??o.domicilio_envio??o.domicilio??0)-Number(o.anticipo||0)):null;
-<<<<<<< HEAD
-     return `<article class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Foto del producto">`:'<i class="fa-solid fa-box"></i>'}</div><div class="min-w-0 flex-1"><strong>Pedido ${esc(o?.numero_pedido||o?.codigo||s.pedido_id)}</strong><p class="text-xs">Interrapidísimo · ${s.entregado_en?'ENTREGADO · PENDIENTE DE PAGO':'EN CAMINO'}</p></div></div>${details(o||{})}<div class="flex flex-wrap gap-2 mt-3"><button type="button" class="delivery-admin-primary" data-guide="${esc(s.pedido_id)}">Ver foto de guía</button> ${s.entregado_en?`<button type="button" class="delivery-admin-primary" data-carrier-paid="${esc(s.pedido_id)}">Marcar como pagado</button>`:`<button type="button" class="delivery-admin-primary" data-carrier-done="${esc(s.pedido_id)}">Marcar entregado</button>`}</div></article>`;
-   }).join('')||'<p>No hay envíos por transportadora.</p>';
-     carrierRoot.querySelectorAll('[data-guide]').forEach(b=>b.onclick=async()=>{try{const data=await request('view_guide',{pedido_id:b.dataset.guide});const overlay=document.createElement('div');overlay.className='delivery-proof-overlay';overlay.innerHTML=`<div class="delivery-proof-card"><button type="button">Cerrar ×</button><h3>Guía de Interrapidísimo</h3><img src="${esc(data.foto_url)}" alt="Guía"></div>`;overlay.querySelector('button').onclick=()=>overlay.remove();document.body.appendChild(overlay);}catch(e){alert(e.message);}});
-     carrierRoot.querySelectorAll('[data-carrier-paid]').forEach(b=>b.onclick=async()=>{
-       if(!await window.cupissaConfirm('¿Confirmas que este envío ya fue pagado? Desaparecerá de esta lista.'))return;
-       b.disabled=true;
-       try{await request('pay_shipment',{pedido_id:b.dataset.carrierPaid});shipments=shipments.filter(s=>String(s.pedido_id)!==String(b.dataset.carrierPaid));render();await fetchData();alert('Pago registrado.');}
-       catch(e){alert(e.message);}finally{b.disabled=false;}
-     });
-=======
      return `<article class="delivery-admin-card"><div class="flex gap-3"><div class="delivery-admin-photo">${src?`<img loading="lazy" src="${esc(src)}" alt="Foto del producto">`:'<i class="fa-solid fa-box"></i>'}</div><div class="min-w-0 flex-1"><strong>Pedido ${esc(o?.numero_pedido||o?.codigo||s.pedido_id)}</strong><p class="text-xs">Interrapidísimo · ${s.entregado_en?'ENTREGADO':'EN CAMINO'}</p></div></div>${details(o||{})}<div class="flex flex-wrap gap-2 mt-3"><button type="button" class="delivery-admin-primary" data-guide="${esc(s.pedido_id)}">Ver foto de guía</button> ${s.entregado_en?'':`<button type="button" class="delivery-admin-primary" data-carrier-done="${esc(s.pedido_id)}">Marcar entregado</button>`}</div></article>`;
    }).join('')||'<p>No hay envíos por transportadora.</p>';
      carrierRoot.querySelectorAll('[data-guide]').forEach(b=>b.onclick=async()=>{try{const data=await request('view_guide',{pedido_id:b.dataset.guide});const overlay=document.createElement('div');overlay.className='delivery-proof-overlay';overlay.innerHTML=`<div class="delivery-proof-card"><button type="button">Cerrar ×</button><h3>Guía de Interrapidísimo</h3><img src="${esc(data.foto_url)}" alt="Guía"></div>`;overlay.querySelector('button').onclick=()=>overlay.remove();document.body.appendChild(overlay);}catch(e){alert(e.message);}});
->>>>>>> 4587d2262ec9ba3f11812823cbd512c9a189cbbb
      carrierRoot.querySelectorAll('[data-carrier-done]').forEach(b=>b.onclick=async()=>{if(!await window.cupissaConfirm('¿Confirmar que la transportadora entregó este pedido?'))return;b.disabled=true;try{const data=await request('complete_shipment',{pedido_id:b.dataset.carrierDone});await fetchData();alert(data.correo?.ok?'Entrega registrada y correo confirmado.':'Entrega registrada. Correo no confirmado: '+(data.correo?.warning||''));}catch(e){alert(e.message);}finally{b.disabled=false;}});
    }
    const pickupRoot=$('domicilios-recogidas');
